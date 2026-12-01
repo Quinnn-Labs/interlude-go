@@ -1,0 +1,129 @@
+# Interlude Go SDK
+
+The Go client for [Interlude](https://useinterlude.com), for servers, scripts and CLIs: table rows, file storage, your app's users, and managing projects and API keys.
+
+```bash
+go get github.com/quinnn-labs/interlude-go
+```
+
+```go
+import interlude "github.com/quinnn-labs/interlude-go"
+```
+
+Every call takes a `context.Context`. A `Client` is safe for concurrent use.
+
+## Rows, as your server
+
+```go
+client := interlude.NewClient(
+	interlude.WithProjectID("proj_123"),
+	interlude.WithAPIKey(os.Getenv("INTERLUDE_API_KEY")),
+)
+todos := client.Table("todos")
+
+todo, err := todos.Insert(ctx, interlude.Row{"title": "Ship it", "done": false})
+_, err = todos.Update(ctx, todo["id"].(string), interlude.Row{"done": true})
+
+open, err := todos.List(ctx, &interlude.ListOptions{
+	Filters: []interlude.Filter{{Column: "done", Op: interlude.OpEq, Value: false}},
+	OrderBy: "created_at",
+	Order:   "DESC",
+})
+
+// Paging: no total count, just whether there is more.
+for offset := 0; ; offset += 100 {
+	page, err := todos.Page(ctx, &interlude.ListOptions{Limit: 100, Offset: offset})
+	if err != nil {
+		return err
+	}
+	// ... page.Rows
+	if !page.HasMore {
+		break
+	}
+}
+
+summary, err := todos.Summarize(ctx, &interlude.SummarizeOptions{GroupBy: "list"})
+
+// Change or delete many rows, only if the filters match as many as you expect.
+n, err := todos.UpdateMatching(ctx, interlude.Row{"done": true}, interlude.MatchingOptions{
+	Filters:  []interlude.Filter{{Column: "list", Op: interlude.OpEq, Value: "inbox"}},
+	Expected: 12,
+})
+```
+
+`Row` is `map[string]any`. Numbers decode as `json.Number`, so a bigint column keeps every digit; call `.Int64()` or `.Float64()` on it.
+
+## Files
+
+```go
+obj, err := client.Storage.UploadFile(ctx, "report.pdf")
+obj, err = client.Storage.Upload(ctx, interlude.UploadInput{
+	FileName: "notes.txt",
+	Body:     strings.NewReader("hello"),
+})
+got, err := client.Storage.Get(ctx, obj.ID) // got.DownloadURL is presigned and expires
+err = client.Storage.Delete(ctx, obj.ID)
+```
+
+`Upload` measures `*os.File`s and readers with a `Len` method itself; for other readers set `Size`, or the body is read into memory to measure it. It never closes `Body`.
+
+## Your app's users
+
+Your app signs its users in with the JavaScript SDK and sends their access token to your server. Add the project's publishable key to work with it:
+
+```go
+client := interlude.NewClient(
+	interlude.WithProjectID("proj_123"),
+	interlude.WithAPIKey(os.Getenv("INTERLUDE_API_KEY")),
+	interlude.WithPublishableKey("il_pk_v1_..."),
+)
+
+user, err := client.Auth.GetUser(ctx, token) // who sent this request? 401 if the token is bad
+
+// Read and write rows *as that user*: the table's access rules apply, and the
+// API key is not sent.
+mine, err := client.AsUser(token).Table("todos").List(ctx, nil)
+```
+
+Prefer `AsUser` over the API key whenever you act on a user's behalf. The API key bypasses the access rules that keep one user out of another's rows.
+
+## Projects and API keys
+
+These act for an Interlude account, so they take an account credential rather than a project key:
+
+```go
+client := interlude.NewClient()
+_, err := client.Account.SignIn(ctx, "you@example.com", password) // renews its token itself
+// or: interlude.NewClient(interlude.WithAccessToken(token))      // used as is
+
+project, err := client.Projects.Create(ctx, &interlude.CreateProjectRequest{
+	Name: "My App", Slug: "my-app", Region: "eu-nuremberg-1",
+})
+key, err := client.APIKeys.Create(ctx, project.ID, &interlude.CreateAPIKeyRequest{Name: "server", Role: "DEVELOPER"})
+fmt.Println(key.Key) // shown once; store it as a secret
+```
+
+## Errors
+
+Every failed call returns an `*interlude.Error` with `StatusCode`, `Code`, `Message` and `Details`. `StatusCode` is `0` when the SDK refused to send a request (`project_id_required`, `publishable_key_required`, `wrong_credential`, ...) or could not reach the API (`network_error`, which unwraps to the transport error, so `errors.Is(err, context.Canceled)` works). The codes are the API's own, shared with the JavaScript and Python SDKs.
+
+```go
+var ierr *interlude.Error
+if errors.As(err, &ierr) {
+	if expected, actual, ok := ierr.RowCountMismatch(); ok {
+		log.Printf("filters matched %d rows, not %d", actual, expected)
+	}
+}
+```
+
+## Development
+
+```bash
+gofmt -l .
+go vet ./...
+go test -race ./...
+```
+
+## License
+
+MIT
