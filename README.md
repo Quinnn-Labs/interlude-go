@@ -12,6 +12,27 @@ import interlude "github.com/quinnn-labs/interlude-go"
 
 Every call takes a `context.Context`. A `Client` is safe for concurrent use.
 
+## Tables
+
+Once, from a setup program. Safe to run again: it adds what is missing and
+leaves the rest alone.
+
+```go
+_, err := client.Table("todos").Create(ctx, []interlude.Column{
+	{Name: "owner_id", Type: "uuid", NotNull: true},
+	{Name: "title", Type: "text", NotNull: true},
+	{Name: "done", Type: "boolean", NotNull: true, Default: false},
+	{Name: "note", Type: "text"},
+})
+
+// Which rows your app's users may touch. Needs the owner's account session.
+err = owner.Table("todos").SetAccess(ctx, interlude.AccessRules{
+	OwnerColumn: "owner_id",
+	Select: interlude.AccessOwner, Insert: interlude.AccessOwner,
+	Update: interlude.AccessOwner, Delete: interlude.AccessOwner,
+})
+```
+
 ## Rows, as your server
 
 ```go
@@ -78,7 +99,7 @@ client := interlude.NewClient(
 	interlude.WithPublishableKey("il_pk_v1_..."),
 )
 
-user, err := client.Auth.GetUser(ctx, token) // who sent this request? 401 if the token is bad
+user, err := client.Auth.GetUser(ctx, r.Header.Get("Authorization")) // who sent this request? 401 if the token is bad
 
 // Read and write rows *as that user*: the table's access rules apply, and the
 // API key is not sent.

@@ -3,6 +3,7 @@ package interlude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -122,7 +123,117 @@ type Table struct {
 	// Account.SignIn uses the session.
 	creds func() credentials
 	path  string
-	err   error
+	// tables and name locate the table itself, for Create.
+	tables, name string
+	err          error
+}
+
+// Column is one column for Table.Create. The zero value of every option is
+// the default: nullable, not unique, no default value. id, created_at and
+// updated_at exist on every table already and are never declared.
+type Column struct {
+	Name string
+	// Type is text, integer, bigint, boolean, uuid, jsonb, timestamptz,
+	// numeric or date.
+	Type    string
+	NotNull bool
+	Unique  bool
+	// Default is the value for rows that do not set one, e.g. 0, true or
+	// "draft". Nil means none.
+	Default any
+}
+
+// Create creates this table and any of columns it lacks. What already exists
+// is left as it is, so a setup program can run any number of times. Needs the
+// API key. Returns the names of the columns added this time.
+//
+//	added, err := client.Table("events").Create(ctx, []interlude.Column{
+//		{Name: "title", Type: "text", NotNull: true},
+//		{Name: "slug", Type: "text", NotNull: true, Unique: true},
+//		{Name: "venue", Type: "text"},
+//	})
+func (t *Table) Create(ctx context.Context, columns []Column) ([]string, error) {
+	if t.err != nil {
+		return nil, t.err
+	}
+	if _, err := t.createIgnoring(ctx, "table_already_exists", t.tables, map[string]any{"name": t.name}); err != nil {
+		return nil, err
+	}
+	added := []string{}
+	for _, c := range columns {
+		body := map[string]any{"name": c.Name, "type": c.Type}
+		if c.NotNull {
+			body["nullable"] = false
+		}
+		if c.Unique {
+			body["unique"] = true
+		}
+		if c.Default != nil {
+			body["default"] = formatValue(c.Default)
+		}
+		created, err := t.createIgnoring(ctx, "column_already_exists", t.tables+"/"+segment(t.name)+"/columns", body)
+		if err != nil {
+			return added, err
+		}
+		if created {
+			added = append(added, c.Name)
+		}
+	}
+	return added, nil
+}
+
+// Access is who an access rule lets through.
+type Access string
+
+// The access an AccessRules operation can grant.
+const (
+	// AccessOwner allows rows whose OwnerColumn is the user's id.
+	AccessOwner Access = "owner"
+	// AccessPublic allows anyone, signed in or not. Select only.
+	AccessPublic Access = "public"
+	// AccessNone allows no end user.
+	AccessNone Access = "none"
+)
+
+// AccessRules are a table's rules for your app's users. All four operations,
+// every time.
+type AccessRules struct {
+	// OwnerColumn is a uuid column holding the owning user's id. Required
+	// when any operation is AccessOwner.
+	OwnerColumn                    string
+	Select, Insert, Update, Delete Access
+}
+
+// SetAccess sets which rows your app's users may read and write. A new table
+// lets them do nothing until this is set. Needs the project owner's account
+// session (Client.Account.SignIn), not the API key.
+func (t *Table) SetAccess(ctx context.Context, rules AccessRules) error {
+	if t.err != nil {
+		return t.err
+	}
+	_, err := t.t.sendAs(ctx, t.creds(), request{
+		method: http.MethodPut,
+		path:   t.tables + "/" + segment(t.name) + "/access",
+		body: map[string]any{
+			"owner_column": rules.OwnerColumn,
+			"select":       rules.Select,
+			"insert":       rules.Insert,
+			"update":       rules.Update,
+			"delete":       rules.Delete,
+		},
+	})
+	return err
+}
+
+// createIgnoring POSTs body to path; false, not an error, when it fails only
+// because what it creates already exists.
+func (t *Table) createIgnoring(ctx context.Context, exists, path string, body any) (bool, error) {
+	_, err := t.t.sendAs(ctx, t.creds(), request{method: http.MethodPost, path: path, body: body})
+	var e *Error
+	if errors.As(err, &e) && e.Code == exists {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Table returns a table's rows, as your server.
@@ -133,7 +244,11 @@ type Table struct {
 // within the table's access rules, use AsUser instead.
 func (c *Client) Table(name string) *Table {
 	projectID, err := c.requireProjectID("Table")
-	return &Table{t: c.t, creds: c.serverCredentials, path: rowsPath(projectID, name), err: err}
+	return &Table{t: c.t, creds: c.serverCredentials, path: rowsPath(projectID, name), tables: tablesPath(projectID), name: name, err: err}
+}
+
+func tablesPath(projectID string) string {
+	return "/projects/" + segment(projectID) + "/tables"
 }
 
 func rowsPath(projectID, table string) string {

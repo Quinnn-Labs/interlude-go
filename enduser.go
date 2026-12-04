@@ -3,6 +3,8 @@ package interlude
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -29,8 +31,12 @@ type AuthService struct {
 //
 // This is how your server learns who sent a request: the app sends its
 // user's token, and this asks Interlude whether the token is valid and whose
-// it is. An invalid or expired token fails with StatusCode 401.
+// it is. Pass the token, or the request's whole Authorization header;
+// "Bearer " is stripped. An invalid or expired token fails with StatusCode 401.
+//
+//	user, err := client.Auth.GetUser(ctx, r.Header.Get("Authorization"))
 func (s *AuthService) GetUser(ctx context.Context, accessToken string) (*EndUser, error) {
+	accessToken = bareToken(accessToken)
 	projectID, err := s.c.requireProjectID("Auth")
 	if err != nil {
 		return nil, err
@@ -63,14 +69,21 @@ type UserScope struct {
 }
 
 // AsUser acts as one of your app's users, with the access token they sent
-// your server.
+// your server (or the request's whole Authorization header).
 //
 // Requests carry their token and the publishable key, never the API key, so
 // the table's access rules apply exactly as they would to that user's own
 // app. Use this rather than the API key whenever a request is made on a
 // user's behalf.
 func (c *Client) AsUser(accessToken string) *UserScope {
-	return &UserScope{c: c, accessToken: accessToken}
+	return &UserScope{c: c, accessToken: bareToken(accessToken)}
+}
+
+var bearerPrefix = regexp.MustCompile(`(?i)^\s*bearer(\s+|$)`)
+
+// bareToken accepts a token or an Authorization header holding one.
+func bareToken(credential string) string {
+	return strings.TrimSpace(bearerPrefix.ReplaceAllString(credential, ""))
 }
 
 // Table returns a table's rows, as this user, within the table's access
@@ -89,10 +102,12 @@ func (u *UserScope) Table(name string) *Table {
 		tokens: staticToken(u.accessToken),
 	}
 	return &Table{
-		t:     u.c.t,
-		creds: func() credentials { return creds },
-		path:  rowsPath(projectID, name),
-		err:   err,
+		t:      u.c.t,
+		creds:  func() credentials { return creds },
+		path:   rowsPath(projectID, name),
+		tables: tablesPath(projectID),
+		name:   name,
+		err:    err,
 	}
 }
 
