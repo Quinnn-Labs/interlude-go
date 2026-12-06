@@ -31,6 +31,14 @@ err = owner.Table("todos").SetAccess(ctx, interlude.AccessRules{
 	Select: interlude.AccessOwner, Insert: interlude.AccessOwner,
 	Update: interlude.AccessOwner, Delete: interlude.AccessOwner,
 })
+
+// A claim belongs to whoever made it; the list's owner may also see and clear
+// it. AccessOwnerOrManager is for Select and Delete only.
+err = owner.Table("claims").SetAccess(ctx, interlude.AccessRules{
+	OwnerColumn: "claimer_id", ManagerColumn: "list_owner",
+	Select: interlude.AccessOwnerOrManager, Insert: interlude.AccessOwner,
+	Update: interlude.AccessNone, Delete: interlude.AccessOwnerOrManager,
+})
 ```
 
 ## Rows, as your server

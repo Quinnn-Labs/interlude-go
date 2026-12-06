@@ -189,6 +189,9 @@ type Access string
 const (
 	// AccessOwner allows rows whose OwnerColumn is the user's id.
 	AccessOwner Access = "owner"
+	// AccessOwnerOrManager also allows rows whose ManagerColumn is the
+	// user's id. Select and Delete only.
+	AccessOwnerOrManager Access = "owner_or_manager"
 	// AccessPublic allows anyone, signed in or not. Select only.
 	AccessPublic Access = "public"
 	// AccessNone allows no end user.
@@ -199,8 +202,12 @@ const (
 // every time.
 type AccessRules struct {
 	// OwnerColumn is a uuid column holding the owning user's id. Required
-	// when any operation is AccessOwner.
-	OwnerColumn                    string
+	// when any operation is AccessOwner or AccessOwnerOrManager.
+	OwnerColumn string
+	// ManagerColumn is a uuid column naming a second user who may read and
+	// delete the row, such as the owner of the list a claim was made on.
+	// Required when any operation is AccessOwnerOrManager.
+	ManagerColumn                  string
 	Select, Insert, Update, Delete Access
 }
 
@@ -215,11 +222,12 @@ func (t *Table) SetAccess(ctx context.Context, rules AccessRules) error {
 		method: http.MethodPut,
 		path:   t.tables + "/" + segment(t.name) + "/access",
 		body: map[string]any{
-			"owner_column": rules.OwnerColumn,
-			"select":       rules.Select,
-			"insert":       rules.Insert,
-			"update":       rules.Update,
-			"delete":       rules.Delete,
+			"owner_column":   rules.OwnerColumn,
+			"manager_column": rules.ManagerColumn,
+			"select":         rules.Select,
+			"insert":         rules.Insert,
+			"update":         rules.Update,
+			"delete":         rules.Delete,
 		},
 	})
 	return err
