@@ -13,7 +13,8 @@ import (
 )
 
 // StorageObject is a stored file's metadata. DownloadURL is set only by
-// StorageService.Get: a presigned link that expires.
+// StorageService.Get: a presigned link that expires. URL is set only for a
+// public file: its permanent link, which anyone can open.
 type StorageObject struct {
 	ID          string    `json:"id"`
 	ProjectID   string    `json:"project_id"`
@@ -22,7 +23,27 @@ type StorageObject struct {
 	ContentType string    `json:"content_type"`
 	SizeBytes   int64     `json:"size_bytes"`
 	CreatedAt   time.Time `json:"created_at"`
-	DownloadURL string    `json:"-"`
+	// Public files open by URL for anyone, with no key or session.
+	Public bool `json:"public"`
+	// EndUserID is the end user who uploaded the file, or empty when a
+	// server or the console did.
+	EndUserID   string `json:"end_user_id"`
+	URL         string `json:"-"`
+	DownloadURL string `json:"-"`
+}
+
+// StorageAccess is what a project lets its end users upload. With
+// EndUserUploads false they may not upload at all, which is the default.
+type StorageAccess struct {
+	EndUserUploads bool `json:"end_user_uploads"`
+	// MaxFileBytes is the largest single file. Zero takes the default, 5 MB.
+	MaxFileBytes int64 `json:"max_file_bytes"`
+	// MaxUserBytes is the most one end user may store. Zero takes the
+	// default, 50 MB.
+	MaxUserBytes int64 `json:"max_user_bytes"`
+	// ContentTypes lists the media types accepted, such as "image/png".
+	// Empty accepts any.
+	ContentTypes []string `json:"content_types"`
 }
 
 // UploadInput is a file to upload.
@@ -34,6 +55,8 @@ type UploadInput struct {
 	// Body is read from its current position to the end. The SDK never
 	// closes it.
 	Body io.Reader
+	// Public makes the file readable by anyone with its URL. Fixed at upload.
+	Public bool
 	// Size is Body's length in bytes. Optional when Body is an *os.File or
 	// has a Len method (*bytes.Reader, *bytes.Buffer, *strings.Reader);
 	// otherwise, when zero, Body is read into memory to measure it.
@@ -42,8 +65,8 @@ type UploadInput struct {
 
 // StorageService uploads, lists, fetches and deletes a project's files.
 //
-// Needs the project's API key, or an account. End users cannot reach storage
-// directly; serve their files through your own server.
+// Needs the project's API key, or an account. A browser app's end users
+// upload through the JavaScript SDK, when the project lets them (SetAccess).
 type StorageService struct {
 	c *Client
 }
@@ -89,6 +112,7 @@ func (s *StorageService) Upload(ctx context.Context, in UploadInput) (*StorageOb
 		"file_name":    in.FileName,
 		"content_type": in.ContentType,
 		"size_bytes":   size,
+		"public":       in.Public,
 	}}, &presigned)
 	if err != nil {
 		return nil, err
@@ -107,6 +131,7 @@ func (s *StorageService) Upload(ctx context.Context, in UploadInput) (*StorageOb
 	if err != nil {
 		return nil, err
 	}
+	s.link(&obj)
 	return &obj, nil
 }
 
@@ -145,6 +170,9 @@ func (s *StorageService) List(ctx context.Context) ([]StorageObject, error) {
 	if err := s.do(ctx, request{method: http.MethodGet}, &out); err != nil {
 		return nil, err
 	}
+	for i := range out.Objects {
+		s.link(&out.Objects[i])
+	}
 	return out.Objects, nil
 }
 
@@ -158,6 +186,7 @@ func (s *StorageService) Get(ctx context.Context, id string) (*StorageObject, er
 		return nil, err
 	}
 	out.Object.DownloadURL = out.DownloadURL
+	s.link(&out.Object)
 	return &out.Object, nil
 }
 
@@ -166,12 +195,58 @@ func (s *StorageService) Delete(ctx context.Context, id string) error {
 	return s.do(ctx, request{method: http.MethodDelete, path: "/" + segment(id)}, nil)
 }
 
+// PublicURL is the permanent link to a public file. Anyone can open it, with
+// no key or session; a file that is not public answers 404. Makes no request.
+func (s *StorageService) PublicURL(id string) (string, error) {
+	projectID, err := s.c.requireProjectID("Storage")
+	if err != nil {
+		return "", err
+	}
+	return s.c.t.baseURL + "/projects/" + segment(projectID) + "/storage/public/" + segment(id), nil
+}
+
+// GetAccess returns what the project lets its end users upload. Needs an
+// account session (Account.SignIn), not the API key.
+func (s *StorageService) GetAccess(ctx context.Context) (*StorageAccess, error) {
+	var out StorageAccess
+	if err := s.doAt(ctx, "/access", request{method: http.MethodGet}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetAccess lets the project's end users upload from a browser app, within
+// limits, or stops them. Needs the project owner's (or an admin's) account
+// session, not the API key. Files already uploaded stay.
+func (s *StorageService) SetAccess(ctx context.Context, access StorageAccess) (*StorageAccess, error) {
+	if access.ContentTypes == nil {
+		access.ContentTypes = []string{}
+	}
+	var out StorageAccess
+	if err := s.doAt(ctx, "/access", request{method: http.MethodPut, body: access}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// link fills in a public file's URL.
+func (s *StorageService) link(obj *StorageObject) {
+	if obj.Public {
+		obj.URL, _ = s.PublicURL(obj.ID)
+	}
+}
+
 func (s *StorageService) do(ctx context.Context, r request, v any) error {
+	return s.doAt(ctx, "/objects", r, v)
+}
+
+// doAt sends r to the project's storage route under sub (/objects, /access).
+func (s *StorageService) doAt(ctx context.Context, sub string, r request, v any) error {
 	projectID, err := s.c.requireProjectID("Storage")
 	if err != nil {
 		return err
 	}
-	r.path = "/projects/" + segment(projectID) + "/storage/objects" + r.path
+	r.path = "/projects/" + segment(projectID) + "/storage" + sub + r.path
 	return s.c.t.do(ctx, s.c.serverCredentials(), r, v)
 }
 

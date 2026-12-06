@@ -167,3 +167,50 @@ func TestStorageListGetDelete(t *testing.T) {
 		t.Errorf("Delete: %v", err)
 	}
 }
+
+func TestPublicUploadReturnsItsPermanentLink(t *testing.T) {
+	api := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		switch {
+		case r.Method == "PUT":
+			w.WriteHeader(200)
+		case r.URL.Path == objectsURL:
+			answer(w, 201, map[string]any{"object_id": "obj_1", "put_url": "http://" + r.Host + "/r2/obj_1"}, nil)
+		default:
+			answer(w, 200, map[string]any{"id": "obj_1", "public": true, "end_user_id": nil}, nil)
+		}
+	})
+
+	obj, err := serverClient(api).Storage.Upload(context.Background(), UploadInput{
+		FileName: "gift.png", Body: strings.NewReader("hello"), Public: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jsonBody(t, api.all()[0].Body)["public"] != true {
+		t.Fatal("public was not sent")
+	}
+	if want := api.URL + "/projects/proj_1/storage/public/obj_1"; obj.URL != want || !obj.Public {
+		t.Fatalf("URL = %q public=%v, want %q", obj.URL, obj.Public, want)
+	}
+}
+
+func TestStorageSetAccessSendsTheRules(t *testing.T) {
+	api := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if r.Method != "PUT" || r.URL.Path != "/projects/proj_1/storage/access" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		answer(w, 200, map[string]any{"end_user_uploads": true, "max_file_bytes": 5242880, "max_user_bytes": 52428800, "content_types": []string{"image/png"}}, nil)
+	})
+
+	saved, err := serverClient(api).Storage.SetAccess(context.Background(), StorageAccess{EndUserUploads: true, ContentTypes: []string{"image/png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := jsonBody(t, api.all()[0].Body)
+	if sent["end_user_uploads"] != true || sent["max_file_bytes"] != float64(0) || len(sent["content_types"].([]any)) != 1 {
+		t.Fatalf("sent %v", sent)
+	}
+	if saved.MaxFileBytes != 5242880 || saved.ContentTypes[0] != "image/png" {
+		t.Fatalf("saved %+v", saved)
+	}
+}

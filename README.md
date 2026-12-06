@@ -92,6 +92,21 @@ obj, err = client.Storage.Upload(ctx, interlude.UploadInput{
 })
 got, err := client.Storage.Get(ctx, obj.ID) // got.DownloadURL is presigned and expires
 err = client.Storage.Delete(ctx, obj.ID)
+
+// Public: anyone with obj.URL can open it, with no key or session. Fixed at upload.
+obj, err = client.Storage.Upload(ctx, interlude.UploadInput{FileName: "logo.png", Body: f, Public: true})
+link, err := client.Storage.PublicURL(obj.ID) // the same permanent link, from an ID
+```
+
+To let a browser app's signed-in users upload their own files (off by default), set the project's rules once with the owner's account session:
+
+```go
+_, err = client.Storage.SetAccess(ctx, interlude.StorageAccess{
+	EndUserUploads: true,
+	MaxFileBytes:   5 << 20,  // per file; zero takes the default, 5 MB
+	MaxUserBytes:   50 << 20, // per user, all files; zero takes the default, 50 MB
+	ContentTypes:   []string{"image/jpeg", "image/png"}, // empty accepts any
+})
 ```
 
 `Upload` measures `*os.File`s and readers with a `Len` method itself; for other readers set `Size`, or the body is read into memory to measure it. It never closes `Body`.
