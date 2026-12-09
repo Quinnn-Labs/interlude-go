@@ -21,10 +21,10 @@ func fakeStorage(t *testing.T, putStatus int) *fakeAPI {
 		case r.Method == "PUT":
 			w.WriteHeader(putStatus)
 		case r.Method == "POST" && r.URL.Path == objectsURL:
-			answer(w, 201, map[string]any{"object_id": "obj_1", "put_url": api.URL + "/r2/obj_1?X-Amz-Signature=abc"}, nil)
+			answer(w, 201, map[string]any{"object_id": "obj_1", "put_url": api.URL + "/b2/obj_1?X-Amz-Signature=abc"}, nil)
 		case r.URL.Path == objectsURL+"/obj_1/confirm":
 			answer(w, 200, map[string]any{
-				"id": "obj_1", "project_id": "proj_1", "provider": "r2", "file_name": "notes.txt",
+				"id": "obj_1", "project_id": "proj_1", "provider": "b2", "file_name": "notes.txt",
 				"content_type": "text/plain", "size_bytes": 5, "created_at": "2026-11-14T10:00:00.123456789Z",
 			}, nil)
 		case r.Method == "GET" && r.URL.Path == objectsURL:
@@ -174,7 +174,7 @@ func TestPublicUploadReturnsItsPermanentLink(t *testing.T) {
 		case r.Method == "PUT":
 			w.WriteHeader(200)
 		case r.URL.Path == objectsURL:
-			answer(w, 201, map[string]any{"object_id": "obj_1", "put_url": "http://" + r.Host + "/r2/obj_1"}, nil)
+			answer(w, 201, map[string]any{"object_id": "obj_1", "put_url": "http://" + r.Host + "/b2/obj_1"}, nil)
 		default:
 			answer(w, 200, map[string]any{"id": "obj_1", "public": true, "end_user_id": nil}, nil)
 		}

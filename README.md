@@ -147,6 +147,33 @@ key, err := client.APIKeys.Create(ctx, project.ID, &interlude.CreateAPIKeyReques
 fmt.Println(key.Key) // shown once; store it as a secret
 ```
 
+## Realtime and webhooks
+
+Turn realtime on for a table (as the project owner), then listen. Listen
+blocks until the context ends, reconnecting by itself; with the API key every
+change arrives, as an end user only rows their access rules let them read.
+
+```go
+_ = owner.Table("orders").SetRealtime(ctx, true)
+
+err := client.Table("orders").Listen(ctx, []string{"insert"}, func(c interlude.RowChange) {
+	notifyKitchen(c.Record)
+})
+```
+
+Webhooks POST each change to your server, signed, retried for about a day:
+
+```go
+hook, err := owner.Webhooks().Create(ctx, interlude.CreateWebhook{
+	Table: "orders", Events: []string{"insert"}, URL: "https://example.com/hooks/interlude",
+})
+// hook.Secret is shown only now.
+
+// On the receiver:
+body, _ := io.ReadAll(r.Body)
+event, err := interlude.VerifyWebhook(body, r.Header.Get("Interlude-Signature"), secret, 0)
+```
+
 ## Errors
 
 Every failed call returns an `*interlude.Error` with `StatusCode`, `Code`, `Message` and `Details`. `StatusCode` is `0` when the SDK refused to send a request (`project_id_required`, `publishable_key_required`, `wrong_credential`, ...) or could not reach the API (`network_error`, which unwraps to the transport error, so `errors.Is(err, context.Canceled)` works). The codes are the API's own, shared with the JavaScript and Python SDKs.

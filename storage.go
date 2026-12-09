@@ -84,8 +84,8 @@ func (s *StorageService) UploadFile(ctx context.Context, path string) (*StorageO
 // Upload uploads a file in one call, and returns its metadata.
 //
 // Behind this are three HTTP requests: ask the API for a presigned URL, PUT
-// the bytes to it, then confirm. Cloudflare R2, where the bytes live, has no
-// presigned POST, so the API cannot collapse them.
+// the bytes to it, then confirm. The bytes go straight to storage, never
+// through the API, and the size is checked there before the file counts.
 func (s *StorageService) Upload(ctx context.Context, in UploadInput) (*StorageObject, error) {
 	if in.FileName == "" {
 		return nil, sdkError("file_name_required", "UploadInput.FileName is required")
