@@ -192,6 +192,10 @@ const (
 	// AccessOwnerOrManager also allows rows whose ManagerColumn is the
 	// user's id. Select and Delete only.
 	AccessOwnerOrManager Access = "owner_or_manager"
+	// AccessOrg allows members of the organization in OrgColumn.
+	AccessOrg Access = "org"
+	// AccessOrgAdmin allows that organization's owners and admins.
+	AccessOrgAdmin Access = "org_admin"
 	// AccessPublic allows anyone, signed in or not. Select only.
 	AccessPublic Access = "public"
 	// AccessNone allows no end user.
@@ -207,7 +211,10 @@ type AccessRules struct {
 	// ManagerColumn is a uuid column naming a second user who may read and
 	// delete the row, such as the owner of the list a claim was made on.
 	// Required when any operation is AccessOwnerOrManager.
-	ManagerColumn                  string
+	ManagerColumn string
+	// OrgColumn is a uuid column holding the row's organization (Orgs).
+	// Required when any operation is AccessOrg or AccessOrgAdmin.
+	OrgColumn                      string
 	Select, Insert, Update, Delete Access
 }
 
@@ -224,6 +231,7 @@ func (t *Table) SetAccess(ctx context.Context, rules AccessRules) error {
 		body: map[string]any{
 			"owner_column":   rules.OwnerColumn,
 			"manager_column": rules.ManagerColumn,
+			"org_column":     rules.OrgColumn,
 			"select":         rules.Select,
 			"insert":         rules.Insert,
 			"update":         rules.Update,

@@ -147,6 +147,23 @@ key, err := client.APIKeys.Create(ctx, project.ID, &interlude.CreateAPIKeyReques
 fmt.Println(key.Key) // shown once; store it as a secret
 ```
 
+## Organizations
+
+```go
+orgs := client.AsUser(token).Orgs()          // as one of your app's users
+acme, _ := orgs.Create(ctx, "Acme", "")      // they own it
+_, _ = orgs.Invite(ctx, acme.ID, "ada@acme.com", "admin")
+
+// As the project, with the API key: every organization; create one for a user.
+_, _ = client.Orgs().Create(ctx, "Globex", endUserID)
+
+// Rows that belong to an organization.
+_ = owner.Table("documents").SetAccess(ctx, interlude.AccessRules{
+	OrgColumn: "org_id", Select: interlude.AccessOrg, Insert: interlude.AccessOrg,
+	Update: interlude.AccessOrg, Delete: interlude.AccessOrgAdmin,
+})
+```
+
 ## Realtime and webhooks
 
 Turn realtime on for a table (as the project owner), then listen. Listen

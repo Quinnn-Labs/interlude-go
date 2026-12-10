@@ -94,7 +94,7 @@ func TestSetAccessPutsAllFourRules(t *testing.T) {
 	r := api.last(t)
 	var body map[string]any
 	_ = json.Unmarshal(r.Body, &body)
-	want := map[string]any{"owner_column": "owner_id", "manager_column": "", "select": "owner", "insert": "owner", "update": "owner", "delete": "none"}
+	want := map[string]any{"owner_column": "owner_id", "manager_column": "", "org_column": "", "select": "owner", "insert": "owner", "update": "owner", "delete": "none"}
 	if r.Method != http.MethodPut || r.Path != "/projects/proj_1/tables/todos/access" || !reflect.DeepEqual(body, want) {
 		t.Errorf("request = %s %s %v", r.Method, r.Path, body)
 	}
@@ -112,7 +112,7 @@ func TestSetAccessSendsTheManagerColumn(t *testing.T) {
 	}
 	var body map[string]any
 	_ = json.Unmarshal(api.last(t).Body, &body)
-	want := map[string]any{"owner_column": "claimer_id", "manager_column": "list_owner",
+	want := map[string]any{"owner_column": "claimer_id", "manager_column": "list_owner", "org_column": "",
 		"select": "owner_or_manager", "insert": "owner", "update": "none", "delete": "owner_or_manager"}
 	if !reflect.DeepEqual(body, want) {
 		t.Errorf("body = %v", body)
