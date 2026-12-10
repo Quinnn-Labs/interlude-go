@@ -436,3 +436,41 @@ func matchingQuery(opts MatchingOptions) url.Values {
 	q.Set("expected", strconv.Itoa(opts.Expected))
 	return q
 }
+
+// ColumnInfo is a column as the API describes it.
+type ColumnInfo struct {
+	Name       string  `json:"name"`
+	Type       string  `json:"type"`
+	Nullable   bool    `json:"nullable"`
+	Default    *string `json:"default"`
+	Unique     bool    `json:"unique"`
+	PrimaryKey bool    `json:"primary_key"`
+}
+
+// Columns returns the table's columns, system columns included. Needs the API
+// key or the owner's account session.
+func (t *Table) Columns(ctx context.Context) ([]ColumnInfo, error) {
+	if t.err != nil {
+		return nil, t.err
+	}
+	var out []ColumnInfo
+	return out, t.t.do(ctx, t.creds(), request{method: http.MethodGet, path: t.tables + "/" + segment(t.name) + "/columns"}, &out)
+}
+
+// TableInfo is one of the project's tables. RowEstimate is nil until the
+// table is first analysed.
+type TableInfo struct {
+	Name        string `json:"name"`
+	RowEstimate *int64 `json:"row_estimate"`
+}
+
+// ListTables returns the project's tables. Needs the API key or an account
+// session.
+func (c *Client) ListTables(ctx context.Context) ([]TableInfo, error) {
+	projectID, err := c.requireProjectID("ListTables")
+	if err != nil {
+		return nil, err
+	}
+	var out []TableInfo
+	return out, c.t.do(ctx, c.serverCredentials(), request{method: http.MethodGet, path: tablesPath(projectID)}, &out)
+}
