@@ -191,16 +191,6 @@ body, _ := io.ReadAll(r.Body)
 event, err := interlude.VerifyWebhook(body, r.Header.Get("Interlude-Signature"), secret, 0)
 ```
 
-## Push notifications
-
-```go
-sent, err := client.Push().Send(ctx, interlude.SendPush{
-	ToUserID: order.UserID, Title: "Order shipped", URL: "/orders/" + order.ID,
-})
-```
-
-Your apps register devices with the JavaScript SDK.
-
 ## Scheduled jobs
 
 ```go
