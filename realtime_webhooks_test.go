@@ -138,3 +138,18 @@ func TestVerifySchedule(t *testing.T) {
 		t.Fatal("wrong secret accepted")
 	}
 }
+
+func TestPushSendUsesTheAPIKey(t *testing.T) {
+	api := newFakeAPI(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		answer(w, http.StatusAccepted, map[string]any{"devices": 2, "users": 1}, nil)
+	})
+	client := NewClient(WithProjectID("proj_1"), WithAPIKey(testAPIKey), WithBaseURL(api.URL))
+	sent, err := client.Push().Send(context.Background(), SendPush{ToUserID: "u1", Title: "Order shipped"})
+	if err != nil || sent.Devices != 2 || sent.Users != 1 {
+		t.Fatalf("%+v %v", sent, err)
+	}
+	req := api.last(t)
+	if req.Path != "/projects/proj_1/push" || req.Header.Get("X-API-Key") != testAPIKey {
+		t.Fatalf("request %+v", req)
+	}
+}
