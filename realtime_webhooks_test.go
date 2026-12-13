@@ -103,3 +103,38 @@ func TestWebhooksUseTheAccountSession(t *testing.T) {
 		t.Fatalf("without an account session: %v", err)
 	}
 }
+
+func TestSchedulesUseTheAccountSession(t *testing.T) {
+	api := newFakeAPI(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		answer(w, http.StatusCreated, map[string]any{
+			"id": "s1", "name": "nightly", "cron": "0 2 * * *", "timezone": "Africa/Lagos", "url": "https://x.test/job",
+			"body": nil, "enabled": true, "next_run_at": "2026-12-13T01:00:00Z", "secret": "whsec_1",
+		}, nil)
+	})
+	client := NewClient(WithProjectID("proj_1"), WithAccessToken("acct-token"), WithBaseURL(api.URL))
+	job, err := client.Schedules().Create(context.Background(), CreateSchedule{Name: "nightly", Cron: "0 2 * * *", Timezone: "Africa/Lagos", URL: "https://x.test/job"})
+	if err != nil || job.Secret != "whsec_1" || job.NextRunAt == nil || job.NextRunAt.Hour() != 1 {
+		t.Fatalf("%+v %v", job, err)
+	}
+	req := api.last(t)
+	if req.Path != "/projects/proj_1/schedules" || req.Header.Get("Authorization") != "Bearer acct-token" {
+		t.Fatalf("request %+v", req)
+	}
+
+	_, err = NewClient(WithProjectID("proj_1"), WithAPIKey(testAPIKey)).Schedules().List(context.Background())
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "access_token_required" {
+		t.Fatalf("without an account session: %v", err)
+	}
+}
+
+func TestVerifySchedule(t *testing.T) {
+	body, _ := json.Marshal(map[string]any{"id": "9", "type": "schedule", "schedule": "nightly", "scheduled_for": "2026-12-13T01:00:00Z", "body": nil})
+	p, err := VerifySchedule(body, sign("whsec_s", time.Now().Unix(), body), "whsec_s", 0)
+	if err != nil || p.Schedule != "nightly" || p.ScheduledFor.Hour() != 1 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if _, err := VerifySchedule(body, sign("whsec_other", time.Now().Unix(), body), "whsec_s", 0); err == nil {
+		t.Fatal("wrong secret accepted")
+	}
+}

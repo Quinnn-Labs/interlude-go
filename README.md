@@ -191,6 +191,21 @@ body, _ := io.ReadAll(r.Body)
 event, err := interlude.VerifyWebhook(body, r.Header.Get("Interlude-Signature"), secret, 0)
 ```
 
+## Scheduled jobs
+
+```go
+job, err := owner.Schedules().Create(ctx, interlude.CreateSchedule{
+	Name: "nightly cleanup", Cron: "0 2 * * *", Timezone: "Africa/Lagos",
+	URL: "https://example.com/jobs/cleanup",
+})
+// job.Secret is shown only now.
+
+// On the receiver:
+run, err := interlude.VerifySchedule(body, r.Header.Get("Interlude-Signature"), secret, 0)
+
+_, err = owner.Schedules().RunNow(ctx, job.ID) // test your endpoint without waiting
+```
+
 ## Errors
 
 Every failed call returns an `*interlude.Error` with `StatusCode`, `Code`, `Message` and `Details`. `StatusCode` is `0` when the SDK refused to send a request (`project_id_required`, `publishable_key_required`, `wrong_credential`, ...) or could not reach the API (`network_error`, which unwraps to the transport error, so `errors.Is(err, context.Canceled)` works). The codes are the API's own, shared with the JavaScript and Python SDKs.

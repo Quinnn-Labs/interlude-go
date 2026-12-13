@@ -158,40 +158,50 @@ func (w *Webhooks) Deliveries(ctx context.Context, id string, limit int) ([]Webh
 //		return
 //	}
 func VerifyWebhook(body []byte, signature, secret string, tolerance time.Duration) (*WebhookPayload, error) {
+	var p WebhookPayload
+	if err := verifySigned(body, signature, secret, tolerance, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// verifySigned checks an Interlude-Signature header against body and decodes
+// body into v. Webhook deliveries and scheduled job runs are signed the same
+// way.
+func verifySigned(body []byte, signature, secret string, tolerance time.Duration, v any) error {
 	invalid := func(why string) error { return sdkError("invalid_signature", "webhook signature is not valid: "+why) }
 	if tolerance <= 0 {
 		tolerance = 5 * time.Minute
 	}
 	var t, v1 string
 	for _, part := range strings.Split(signature, ",") {
-		k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
+		k, val, _ := strings.Cut(strings.TrimSpace(part), "=")
 		switch k {
 		case "t":
-			t = v
+			t = val
 		case "v1":
-			v1 = v
+			v1 = val
 		}
 	}
 	if t == "" || v1 == "" {
-		return nil, invalid("the Interlude-Signature header is missing or malformed")
+		return invalid("the Interlude-Signature header is missing or malformed")
 	}
 	sent, err := strconv.ParseInt(t, 10, 64)
 	if err != nil {
-		return nil, invalid("the Interlude-Signature header is malformed")
+		return invalid("the Interlude-Signature header is malformed")
 	}
 	if math.Abs(float64(time.Now().Unix()-sent)) > tolerance.Seconds() {
-		return nil, invalid("the request is too old, or this machine's clock is wrong")
+		return invalid("the request is too old, or this machine's clock is wrong")
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(t + "."))
 	mac.Write(body)
 	got, err := hex.DecodeString(v1)
 	if err != nil || !hmac.Equal(mac.Sum(nil), got) {
-		return nil, invalid("it does not match this secret")
+		return invalid("it does not match this secret")
 	}
-	var p WebhookPayload
-	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, invalid("the body is not JSON")
+	if err := json.Unmarshal(body, v); err != nil {
+		return invalid("the body is not JSON")
 	}
-	return &p, nil
+	return nil
 }
