@@ -131,6 +131,43 @@ mine, err := client.AsUser(token).Table("todos").List(ctx, nil)
 
 Prefer `AsUser` over the API key whenever you act on a user's behalf. The API key bypasses the access rules that keep one user out of another's rows.
 
+### Signing users in from your server
+
+If your server renders the pages (no JavaScript frontend), sign users in from Go. Each call returns the session and keeps nothing: store it yourself, in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie or your own session store.
+
+Pass `WithClientIP` the user's address on every call. Without it, all your users share your server's rate-limit budget, and a few failed logins by anyone lock everyone out. It needs `WithAPIKey`; behind your own proxy, pass the address your proxy reports.
+
+```go
+ip := interlude.WithClientIP(clientIP(r)) // your own helper: the user's address
+
+session, err := client.Auth.SignIn(ctx, email, password, ip)          // or SignUp(ctx, interlude.SignUpParams{...}, ip)
+session, err = client.Auth.RefreshSession(ctx, session.RefreshToken, ip) // store the new refresh token
+err = client.Auth.SignOut(ctx, session.RefreshToken, ip)
+
+err = client.Auth.RequestPasswordReset(ctx, email, ip)
+err = client.Auth.ResetPassword(ctx, interlude.ResetPasswordParams{Email: email, Code: code, Password: newPassword}, ip)
+
+err = client.AsUser(session.AccessToken).RequestEmailVerification(ctx, ip)
+user, err := client.AsUser(session.AccessToken).VerifyEmail(ctx, code, ip)
+
+// The user deletes their own account (app stores require it of apps with
+// sign-up). Their sessions end; files stay, rows that name them are kept.
+err = client.AsUser(session.AccessToken).DeleteAccount(ctx, ip)
+```
+
+Google, GitHub and Apple take two steps. The return page must be on your project's allowed sites (localhost always is):
+
+```go
+// 1. Start: keep the verifier (in a short-lived HttpOnly cookie, say) and redirect.
+start, err := client.Auth.StartSignIn(interlude.ProviderGoogle, "https://app.example.com/auth/callback")
+http.SetCookie(w, &http.Cookie{Name: "pkce", Value: start.CodeVerifier, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+http.Redirect(w, r, start.URL, http.StatusFound)
+
+// 2. On /auth/callback: trade the code and the verifier for a session.
+verifier, _ := r.Cookie("pkce")
+session, err := client.Auth.CompleteSignIn(ctx, r.URL.Query().Get("code"), verifier.Value, ip)
+```
+
 ## Projects and API keys
 
 These act for an Interlude account, so they take an account credential rather than a project key:

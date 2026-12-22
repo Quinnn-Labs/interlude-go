@@ -37,11 +37,14 @@ func (s staticToken) token(context.Context) (string, error)         { return str
 func (s staticToken) renew(context.Context, string) (string, error) { return "", nil }
 
 // credentials is what one request authenticates with. Each field is its own
-// header: X-API-Key, X-Publishable-Key, and Authorization: Bearer.
+// header: X-API-Key, X-Publishable-Key, and Authorization: Bearer. endUserIP
+// is X-End-User-Ip: the address of the user a server acts for, which the API
+// believes only alongside the project's API key (ADR-0054).
 type credentials struct {
 	apiKey         string
 	publishableKey string
 	tokens         tokenSource
+	endUserIP      string
 }
 
 // envelope is every API response: {"data", "meta"} on success,
@@ -122,6 +125,9 @@ func (t *transport) send(ctx context.Context, creds credentials, token string, r
 	}
 	if creds.publishableKey != "" {
 		req.Header.Set("X-Publishable-Key", creds.publishableKey)
+	}
+	if creds.endUserIP != "" {
+		req.Header.Set("X-End-User-Ip", creds.endUserIP)
 	}
 
 	resp, err := t.http.Do(req)
